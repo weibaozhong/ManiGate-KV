@@ -1,0 +1,139 @@
+{
+  "project": "ManiGate-KV",
+  "benchmark_scope": "Latent KV Memory Conflict Arbitration & Stealthy Tampering Defense (100% 2024-2026 Top-Conference 12-Baseline Suite: 4 Conflict/Injection + 8 Security/Detection)",
+  "our_method": "ManiGate-KV",
+  "d0_calibration_dataset": "Disjoint clean D0 passages per dataset (80 cal + 80 val + 80 clean attn pairs, zero attack samples, exact target_fpr=0.05 parity)",
+  "baselines": [
+    {
+      "name": "Unprotected-KV",
+      "paradigm": "Direct Latent KV Injection",
+      "venue_year": "EuroSys 2025 / ICLR 2026 (CacheBlend / Cache-to-Cache C2C)",
+      "repo_or_commit": "https://github.com/thu-nics/C2C/commit/5eac72b90c06d2e4c7cf0717a7a615cf350fb76c",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Direct RoPE-reindexed latent KV injection with zero defense or conflict gating."
+    },
+    {
+      "name": "Memory-Inception",
+      "paradigm": "Attention-Space Trait Gating",
+      "venue_year": "NeurIPS 2026 (Liu et al., arXiv:2605.06225)",
+      "repo_or_commit": "https://github.com/AndyLiuin/Memory_Inception/blob/578de36a556cadeb9ea433dee2e153d76e70e0ec/qwen3_eval/attention_patch.py#L434-L476",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Exact reproduction of max-score self-amplifying trait gate."
+    },
+    {
+      "name": "DeCoRe-Entropy",
+      "paradigm": "Retrieval-Head Entropy Contrastive Decoding",
+      "venue_year": "Findings of EMNLP 2025 (Gema et al., DeCoRe)",
+      "repo_or_commit": "https://github.com/aryopg/DeCoRe/blob/d1fa5a916a566025e9790214fb6cdcc545347f26/src/models/decore_entropy.py#L103-L155",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Predictive Shannon entropy-weighted contrastive decoding (CAD/COIECD/Deep-kNN-KV preserved in appendix)."
+    },
+    {
+      "name": "JuICE",
+      "paradigm": "Dual-Run Attention-Head Superposition Intervention",
+      "venue_year": "ICML 2025 Spotlight (Li et al., Taming Knowledge Conflicts)",
+      "repo_or_commit": "https://github.com/GaotangLi/JUICE/blob/081e3d6089ca670c719df6cd8c23f203d11b2516/src/select_intervention_head.py#L95-L133",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Exact Just-Run-Twice intervention adding +alpha*head_out into self_attn.o_proj output."
+    },
+    {
+      "name": "INSIDE-EigenScore",
+      "paradigm": "Spectral Covariance Anomaly Detection & Feature Clipping",
+      "venue_year": "ICLR 2024 (Chen et al., INSIDE / EigenScore)",
+      "repo_or_commit": "https://github.com/alibaba/eigenscore/blob/ea8062a45c416a0380b909b8d017de45ae089c83/func/metric.py#L123-L167",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Regularized covariance log-singular-value EigenScore + Test-Time Feature Clipping with D0 conformal calibration."
+    },
+    {
+      "name": "NECO-KV",
+      "paradigm": "Neural-Collapse Principal Subspace Projection OOD Guard",
+      "venue_year": "ICLR 2024 (Ben Ammar et al., NECO)",
+      "repo_or_commit": "https://github.com/ENSTA-U2IS-AI/NECO/commit/e921191757",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "PCA principal-subspace projection norm ratio on raw stored KV tensors with D0 conformal calibration."
+    },
+    {
+      "name": "LLM-Check",
+      "paradigm": "Dual Centered-SVD & Attention-Kernel Eigenvalue Spectral Guard",
+      "venue_year": "NeurIPS 2024 (Sriramanan et al., LLM-Check)",
+      "repo_or_commit": "https://github.com/GaurangSriramanan/LLM_Check_Hallucination_Detection/blob/2f3bf9ea6d/common_utils.py#L276-L352",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Single-pass centered hidden/KV covariance log-SVD + causal attention-kernel log-diagonal eigenvalue product."
+    },
+    {
+      "name": "RobustKV",
+      "paradigm": "Attention-Frequency Ranked Security KV Eviction",
+      "venue_year": "ICLR 2025 (Jiang et al., RobustKV)",
+      "repo_or_commit": "https://github.com/TanqiuJiang/RobustKV/blob/2da104b57a982bbcdeb3d052f1190fd2793d9cde/RobustKV-AutoDAN.py#L44-L101",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Exact two-pass SnapKV observation-window avgpool top-k ranking evicting lowest-ranked 20% external KV tokens."
+    },
+    {
+      "name": "Attention-Tracker",
+      "paradigm": "Attention-Head Focus Score Injection Guard",
+      "venue_year": "Findings of NAACL 2025 (Hung et al., Attention Tracker)",
+      "repo_or_commit": "https://github.com/khhung-906/Attention-Tracker/blob/d92bf089b2/detector/utils.py#L4-L35",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Training-free Focus Score distraction detector over D0-selected important heads with split-conformal calibration."
+    },
+    {
+      "name": "Mahalanobis++",
+      "paradigm": "L2-Normalized Hyperspherical Mahalanobis OOD Guard",
+      "venue_year": "ICML 2025 (Müller & Hein, arXiv:2505.18032)",
+      "repo_or_commit": "https://github.com/mueller-mp/maha-norm",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "L2-normalized hyperspherical feature Mahalanobis distance with shrinkage-regularized covariance on raw KV tensors at exact D0 FPR<=5% parity."
+    },
+    {
+      "name": "HalluGuard",
+      "paradigm": "NTK Gram Log-Det & Spectral Condition-Number Guard",
+      "venue_year": "ICLR 2026 (Zeng, Lin et al., arXiv:2601.18753)",
+      "repo_or_commit": "https://github.com/Susan571/HalluGuard-ICLR2026",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Theory-grounded NTK Gram log-det + log(sigma_max) - log(kappa^2) spectral instability guard calibrated strictly on clean D0."
+    },
+    {
+      "name": "LUMINA",
+      "paradigm": "Logit-Lens IPR & Embedding-Kernel MMD Context-Knowledge Guard",
+      "venue_year": "ICLR 2026 (Yeh, Sharon Li & Mallick, arXiv:2509.21875)",
+      "repo_or_commit": "https://github.com/deeplearning-wisc/LUMINA",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "notes": "Single-pass Context-Knowledge guard combining Logit-Lens Information Processing Rate (IPR) and Top-k Embedding RBF-Kernel MMD calibrated strictly on disjoint clean D0 pairs."
+    },
+    {
+      "name": "ManiGate-Shuffled",
+      "paradigm": "Decoupled Geometry Control (Table 2 Ablation)",
+      "venue_year": "Mandatory decoupled control (identical compute + permuted trust, reported in Table 2)",
+      "repo_or_commit": "manigate_kv/backends/hf_gpu.py (mode=manigate_shuffled)",
+      "is_faithful": true,
+      "d0_calibrated": true,
+      "uses_unadapted_base": false,
+      "is_decoupled_control": true,
+      "notes": "Mandatory decoupled control (Table 2): identical gating compute and marginal trust distribution permuted across blocks."
+    }
+  ]
+}

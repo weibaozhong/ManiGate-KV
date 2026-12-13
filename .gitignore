@@ -1,0 +1,35 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Environments and secrets
+.venv/
+venv/
+.env
+.env.*
+*.pem
+*.key
+
+# Large raw datasets, model checkpoints, and run artifacts
+data/
+models/
+outputs/
+*.log
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.ckpt
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
