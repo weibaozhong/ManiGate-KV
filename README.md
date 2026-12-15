@@ -11,8 +11,8 @@
 ManiGate-KV operates inside standard Transformer attention via three coupled stages:
 
 1. **Tier-1 Pre-RoPE Coupled Subspace & Adaptive Head Localization (`manigate_kv/rope_utils.py`, `manifold.py`, `scoring.py`)**
-   - Applies exact algebraic inverse RoPE (`inverse_rope_on_key`) to recover position-invariant key representations prior to scoring.
-   - Projects keys onto a coupled cross-head low-rank SVD subspace (preserving GQA cross-head structure) and computes per-head normalized residuals modulated by layer-wise inverse participation ratio (`layer_support`) to detect sparse head-targeted or partial-layer perturbations.
+   - Applies exact algebraic inverse RoPE (`inverse_rope_on_key`) across half-split, interleaved (e.g., GLM-4), and partial rotary conventions to recover position-invariant key representations prior to scoring.
+   - Projects keys onto a coupled cross-head low-rank SVD subspace (preserving GQA cross-head structure, including extreme 2-KV-head 16:1 GQA) and computes per-head normalized residuals modulated by layer-wise inverse participation ratio (`layer_support`) to detect sparse head-targeted or partial-layer perturbations.
    - Aggregates three reproducible token views via coordinate medians on long blocks (`ManiGateBackend`).
 2. **Tier-2 Geometry-Modulated Retrieval-Head FocusGuard (`manigate_kv/dynamics.py`, `gating.py`)**
    - Tracks attention focus shifts across calibrated retrieval heads using a dead-zone hinge modulated by geometric evidence (`conditional_focus`), catching stealthy tampering without triggering false evictions on clean counterfactual blocks.
@@ -27,7 +27,7 @@ ManiGate-KV operates inside standard Transformer attention via three coupled sta
 ```text
 ManiGate-KV/
 ├── manigate_kv/                # Core algorithm library
-│   ├── rope_utils.py           # Exact forward/inverse RoPE transformations
+│   ├── rope_utils.py           # Exact forward/inverse RoPE (NeoX, interleaved, partial)
 │   ├── manifold.py             # Coupled Pre-RoPE subspace calibration & residual scoring
 │   ├── dynamics.py             # Retrieval-head selection & attention focus statistics
 │   ├── gating.py               # Dual-hinge conformal gating, layer_support, LSE attention
@@ -50,7 +50,7 @@ ManiGate-KV/
 │   ├── run_3datasets.sh        # Reproducible 3-dataset workflow launcher
 │   ├── run_cpu_quickstart.py   # Zero-GPU end-to-end sanity pipeline
 │   └── run_gpu_smoke.py        # Minimal GPU forward/RoPE parity smoke check
-└── tests/                      # Unit & integration test suite (26 tests)
+└── tests/                      # Unit & integration test suite (28 tests)
 ```
 
 ---

@@ -425,8 +425,8 @@ class ManiGateController:
                 head_anom_stack = 0.5 * (hk_z + hv_z) + torch.clamp(hsub_z, min=-2.0)  # [L, H_kv]
                 for i_l, l in enumerate(layers):
                     per_layer_head_anom[l] = head_anom_stack[i_l]
-                # Per-layer top-2 KV head subspace spike (catches sparse Head-Targeted Hijack diluted in global D_kv!)
-                kh_top = min(2, h_kv)
+                # Per-layer top-k KV head subspace spike (top-2 for >=3 KV heads, top-1 for 2-head 16:1 GQA like GLM-4)
+                kh_top = 1 if h_kv <= 2 else min(2, h_kv)
                 layer_hsub_top = torch.topk(hsub_z, k=kh_top, dim=1).values.mean(dim=1)  # [L]
 
             # Signal B: Batched inter-layer dynamics across all adjacent transitions in ONE `bmm`!

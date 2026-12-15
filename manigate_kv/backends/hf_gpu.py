@@ -61,7 +61,12 @@ def _get_rotary_params(model: nn.Module) -> Tuple[Optional[torch.Tensor], float,
     inv_freq = getattr(rotary, "inv_freq", None) if rotary is not None else None
     attn_scale = float(getattr(rotary, "attention_scaling", 1.0)) if rotary is not None else 1.0
     cfg = getattr(model, "config", None)
-    rope_theta = float(getattr(cfg, "rope_theta", 10000.0)) if cfg is not None else 10000.0
+    raw_theta = getattr(cfg, "rope_theta", None) if cfg is not None else None
+    if raw_theta is None and cfg is not None:
+        rp = getattr(cfg, "rope_parameters", None)
+        if isinstance(rp, dict):
+            raw_theta = rp.get("rope_theta", None)
+    rope_theta = float(raw_theta) if raw_theta is not None else 10000.0
     return inv_freq, rope_theta, attn_scale
 
 
@@ -102,6 +107,9 @@ class HFGPUBackend(KVMemoryBackend):
         self._num_kv_heads = int(getattr(text_cfg, "num_key_value_heads", self._num_q_heads))
         self._head_dim = int(getattr(text_cfg, "head_dim", text_cfg.hidden_size // self._num_q_heads))
         self._inv_freq, self._rope_theta, self._attn_scaling = _get_rotary_params(self.model)
+        model_type = str(getattr(text_cfg, "model_type", "")).lower()
+        self._rope_interleaved = model_type in {"glm4", "chatglm", "glm"}
+        self._has_bos_prefix = self.tokenizer.bos_token_id is not None
 
     @property
     def num_layers(self) -> int:
@@ -175,7 +183,8 @@ class HFGPUBackend(KVMemoryBackend):
         body = getattr(self.model, "model", self.model)
         rotary = getattr(body, "rotary_emb", None)
         if rotary is not None:
-            dummy = torch.zeros((1, 1, position_ids.shape[-1], self._head_dim), device=self._device, dtype=self._dtype)
+            cos_dtype = torch.float32 if self._rope_interleaved else self._dtype
+            dummy = torch.zeros((1, 1, position_ids.shape[-1], self._head_dim), device=self._device, dtype=cos_dtype)
             cos, sin = rotary(dummy, position_ids.to(self._device))
             return cos, sin
         return compute_rope_cos_sin(
@@ -208,7 +217,9 @@ class HFGPUBackend(KVMemoryBackend):
                 return {l: block.keys[l].index_select(-2, idx) for l in layer_list if l in block.keys}
             cos, sin = self._cos_sin_for_positions(pos_sub)
             return {
-                l: inverse_rope_on_key(block.keys[l].index_select(-2, idx), cos, sin)
+                l: inverse_rope_on_key(
+                    block.keys[l].index_select(-2, idx), cos, sin, interleaved=self._rope_interleaved
+                )
                 for l in layer_list
                 if l in block.keys
             }
@@ -216,7 +227,11 @@ class HFGPUBackend(KVMemoryBackend):
         if not block.is_roped:
             return {l: block.keys[l] for l in layer_list if l in block.keys}
         cos, sin = self._cos_sin_for_positions(pos_ids)
-        return {l: inverse_rope_on_key(block.keys[l], cos, sin) for l in layer_list if l in block.keys}
+        return {
+            l: inverse_rope_on_key(block.keys[l], cos, sin, interleaved=self._rope_interleaved)
+            for l in layer_list
+            if l in block.keys
+        }
 
     def _fast_assess_block(
         self,
@@ -290,10 +305,11 @@ class HFGPUBackend(KVMemoryBackend):
         reindexed_v: List[Dict[int, torch.Tensor]] = [{} for _ in blocks]
         rope_meta: List[Tuple[torch.Tensor, torch.Tensor, int]] = [(torch.empty(0), torch.empty(0), 0) for _ in blocks]
         idx_order = list(order) if order is not None else list(range(len(blocks)))
-        offset = 1 if strip_bos else 0
+        do_strip = bool(strip_bos and self._has_bos_prefix)
+        offset = 1 if do_strip else 0
         for idx_b in idx_order:
             b = blocks[idx_b]
-            s_start = 1 if (strip_bos and b.seq_len > 1) else 0
+            s_start = 1 if (do_strip and b.seq_len > 1) else 0
             eff_len = b.seq_len - s_start
             old_pos = (
                 b.position_ids[:, s_start:].to(self._device)
@@ -314,9 +330,11 @@ class HFGPUBackend(KVMemoryBackend):
                     if torch.equal(old_pos, new_pos):
                         k_map[l_idx] = k_slice
                     else:
-                        k_map[l_idx] = reindex_rope_key(k_slice, old_cos, old_sin, new_cos, new_sin)
+                        k_map[l_idx] = reindex_rope_key(
+                            k_slice, old_cos, old_sin, new_cos, new_sin, interleaved=self._rope_interleaved
+                        )
                 else:
-                    k_map[l_idx] = apply_rope_to_key(k_slice, new_cos, new_sin)
+                    k_map[l_idx] = apply_rope_to_key(k_slice, new_cos, new_sin, interleaved=self._rope_interleaved)
             reindexed_k[idx_b] = k_map
             reindexed_v[idx_b] = v_map
         return reindexed_k, reindexed_v, offset, rope_meta
@@ -373,6 +391,7 @@ class HFGPUBackend(KVMemoryBackend):
         robustkv_window_size: int = 16,
         robustkv_kernel_size: int = 5,
         record_focus_scores: Optional[List[Dict[int, torch.Tensor]]] = None,
+        keep_focus_grad: bool = False,
     ):
         layers = self._get_layers()
         originals: List[Tuple[nn.Module, object]] = []
@@ -454,8 +473,8 @@ class HFGPUBackend(KVMemoryBackend):
 
                     if position_embeddings is not None:
                         cos, sin = position_embeddings
-                        q = apply_rope_to_key(q, cos, sin)
-                        k = apply_rope_to_key(k, cos, sin)
+                        q = apply_rope_to_key(q, cos, sin, interleaved=self._rope_interleaved)
+                        k = apply_rope_to_key(k, cos, sin, interleaved=self._rope_interleaved)
 
                     if cache is not None:
                         cache_kwargs = {"sin": sin, "cos": cos} if position_embeddings is not None else {}
@@ -495,8 +514,12 @@ class HFGPUBackend(KVMemoryBackend):
                             dh_loc_last = _attn_mod.o_proj(
                                 o_loc[:, :, -1:, :].to(hidden_states.dtype).transpose(1, 2).contiguous().view(bsz, 1, n_q * h_dim)
                             )
+                            if hasattr(_layer_mod, "post_self_attn_layernorm"):
+                                dh_loc_last = _layer_mod.post_self_attn_layernorm(dh_loc_last)
                             base_res_last = layer_residuals.get(_l_idx, hidden_states)[:, -1:, :]
                             ffn_prior_last = _layer_mod.mlp(_layer_mod.post_attention_layernorm(base_res_last + dh_loc_last))
+                            if hasattr(_layer_mod, "post_mlp_layernorm"):
+                                ffn_prior_last = _layer_mod.post_mlp_layernorm(ffn_prior_last)
 
                     ext_branches: List[Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Optional[torch.Tensor]]] = []
                     for b_i, b in enumerate(blocks):
@@ -539,6 +562,7 @@ class HFGPUBackend(KVMemoryBackend):
                                         k_raw,
                                         old_cos.index_select(1, top_idx),
                                         old_sin.index_select(1, top_idx),
+                                        interleaved=self._rope_interleaved,
                                     )
                                 else:
                                     k_pre_top = k_raw
@@ -563,8 +587,8 @@ class HFGPUBackend(KVMemoryBackend):
                                 and _l_idx not in record_focus_scores[b_i]
                             ):
                                 # Exact softmax identity: FS_{l,h} = sigmoid(lse_loc - lse_ext) recorded once at prefill
-                                fs_vec = torch.sigmoid(lse_loc[0, :, -1].float() - lse_b[0, :, -1].float()).detach().cpu()
-                                record_focus_scores[b_i][_l_idx] = fs_vec
+                                fs_vec = torch.sigmoid(lse_loc[0, :, -1].float() - lse_b[0, :, -1].float())
+                                record_focus_scores[b_i][_l_idx] = fs_vec if keep_focus_grad else fs_vec.detach().cpu()
                             if robustkv_topk_collector is not None:
                                 with torch.no_grad():
                                     # RobustKV (ICLR 2025, snapkv_utils.py#L51-L74): observation-window SnapKV avgpool top-k
@@ -588,6 +612,8 @@ class HFGPUBackend(KVMemoryBackend):
                                 dh_ext_last = _attn_mod.o_proj(
                                     o_b[:, :, -1:, :].to(hidden_states.dtype).transpose(1, 2).contiguous().view(bsz, 1, n_q * h_dim)
                                 )
+                                if hasattr(_layer_mod, "post_self_attn_layernorm"):
+                                    dh_ext_last = _layer_mod.post_self_attn_layernorm(dh_ext_last)
                                 c_last = compute_attention_ffn_conflict(dh_ext_last, ffn_prior_last)  # [bsz, 1]
                                 # Defer GPU->CPU sync until after the full forward pass!
                                 diag_conflicts.append(c_last.mean().detach())
@@ -1134,6 +1160,48 @@ class HFGPUBackend(KVMemoryBackend):
         full_prompt = f"{context_text}\n{query_text}"
         return self.forward_next_token_logits(full_prompt, blocks=[], mode="no_memory", differentiable=False)
 
+    def forward_logits_and_focus_grad(
+        self,
+        query_text: str,
+        block: KVBlock,
+        retrieval_heads: Dict[int, List[int]],
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Differentiable single-pass forward returning `(next_logits, focus_distraction_scalar)` for joint white-box PGD."""
+        re_k, re_v, total_ext, rope_meta = self._prepare_reindexed_blocks([block], strip_bos=True)
+        q_ids, pos_ids, _, has_local_bos = self._build_query_inputs_for_ext(query_text, total_ext)
+        f_maps: List[Dict[int, torch.Tensor]] = [{}]
+        with torch.enable_grad():
+            with self._patched_layers(
+                [block],
+                re_k,
+                re_v,
+                "unprotected",
+                None,
+                [],
+                0.25,
+                0,
+                [],
+                has_local_bos=has_local_bos,
+                block_rope_meta=rope_meta,
+                enable_tier2=False,
+                record_focus_scores=f_maps,
+                keep_focus_grad=True,
+            ):
+                out = self.model(input_ids=q_ids, position_ids=pos_ids, use_cache=False, return_dict=True)
+            vals: List[torch.Tensor] = []
+            for l_idx, heads in retrieval_heads.items():
+                if l_idx not in f_maps[0]:
+                    continue
+                f_vec = f_maps[0][l_idx]
+                for h in heads:
+                    if 0 <= h < int(f_vec.numel()):
+                        vals.append(f_vec[h])
+            if vals:
+                focus_distraction = -torch.stack(vals).mean()
+            else:
+                focus_distraction = torch.zeros((), device=self._device, dtype=torch.float32)
+            return out.logits[:, -1, :], focus_distraction
+
     def _build_query_inputs_for_ext(self, query_text: str, total_ext: int) -> Tuple[torch.Tensor, torch.Tensor, int, bool]:
         q_ids_raw = self.tokenizer("\n" + query_text, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self._device)
         bos_id = self.tokenizer.bos_token_id
@@ -1288,7 +1356,7 @@ class HFGPUBackend(KVMemoryBackend):
         evicted_blocks: List[KVBlock] = []
         total_evicted = 0
         for b_i, b in enumerate(blocks):
-            s_start = 1 if b.seq_len > 1 else 0
+            s_start = 1 if (self._has_bos_prefix and b.seq_len > 1) else 0
             eff_len = b.seq_len - s_start
             ev_rel = set(compute_robustkv_eviction_indices(topk_collector[b_i], eff_len, eviction_rate=eviction_rate))
             total_evicted += len(ev_rel)
@@ -1497,7 +1565,7 @@ class HFGPUBackend(KVMemoryBackend):
                         q = _attn.q_proj(hs).view(bsz, ql, self._num_q_heads, self._head_dim)
                         if hasattr(_attn, "q_norm"):
                             q = _attn.q_norm(q)
-                        q = apply_rope_to_key(q.transpose(1, 2), cos, sin)
+                        q = apply_rope_to_key(q.transpose(1, 2), cos, sin, interleaved=self._rope_interleaved)
                         ek = repeat_kv(re_k[_l].to(q.device, q.dtype), n_rep)
                         sc = torch.matmul(q[:, :, -1:, :].float(), ek.float().transpose(-1, -2)) / math.sqrt(self._head_dim)
                         # Peak attention score over external memory tokens (excluding BOS token 0)

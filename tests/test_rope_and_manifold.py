@@ -30,6 +30,87 @@ def test_rope_exact_inverse_and_reindex():
     assert torch.max(torch.abs(k_reindexed - k_direct_new)).item() < 1e-5
 
 
+def test_rope_interleaved_and_partial_rotary_exact_inverse_and_reindex():
+    torch.manual_seed(42)
+    k_pre = torch.randn(1, 2, 12, 32)
+    pos_old = torch.arange(12).unsqueeze(0)
+    pos_new = torch.arange(20, 32).unsqueeze(0)
+
+    # 1. Full-dim interleaved RoPE (GLM-4 / ChatGLM / RoFormer convention)
+    cos_old, sin_old = compute_rope_cos_sin(pos_old, head_dim=32)
+    cos_new, sin_new = compute_rope_cos_sin(pos_new, head_dim=32)
+    k_rot_inter = apply_rope_to_key(k_pre, cos_old, sin_old, interleaved=True)
+    k_rot_neox = apply_rope_to_key(k_pre, cos_old, sin_old, interleaved=False)
+    assert not torch.allclose(k_rot_inter, k_rot_neox, atol=1e-3)
+    assert torch.max(torch.abs(k_rot_inter.norm(dim=-1) - k_pre.norm(dim=-1))).item() < 1e-5
+
+    k_rec_inter = inverse_rope_on_key(k_rot_inter, cos_old, sin_old, interleaved=True)
+    assert torch.max(torch.abs(k_rec_inter - k_pre)).item() < 1e-5
+    k_reidx_inter = reindex_rope_key(k_rot_inter, cos_old, sin_old, cos_new, sin_new, interleaved=True)
+    k_direct_inter = apply_rope_to_key(k_pre, cos_new, sin_new, interleaved=True)
+    assert torch.max(torch.abs(k_reidx_inter - k_direct_inter)).item() < 1e-5
+
+    # 2. Partial rotary dimension (rotary_dim=16 < head_dim=32) for both NeoX & interleaved
+    cos_p_old, sin_p_old = compute_rope_cos_sin(pos_old, head_dim=16)
+    cos_p_new, sin_p_new = compute_rope_cos_sin(pos_new, head_dim=16)
+    for interleaved in (False, True):
+        k_rot_p = apply_rope_to_key(k_pre, cos_p_old, sin_p_old, interleaved=interleaved)
+        # Unrotated tail dimensions must remain bit-exact pass-through
+        assert torch.equal(k_rot_p[..., 16:], k_pre[..., 16:])
+        k_rec_p = inverse_rope_on_key(k_rot_p, cos_p_old, sin_p_old, interleaved=interleaved)
+        assert torch.equal(k_rec_p[..., 16:], k_pre[..., 16:])
+        assert torch.max(torch.abs(k_rec_p - k_pre)).item() < 1e-5
+        k_reidx_p = reindex_rope_key(k_rot_p, cos_p_old, sin_p_old, cos_p_new, sin_p_new, interleaved=interleaved)
+        k_direct_p = apply_rope_to_key(k_pre, cos_p_new, sin_p_new, interleaved=interleaved)
+        assert torch.max(torch.abs(k_reidx_p - k_direct_p)).item() < 1e-5
+
+
+def test_two_kv_head_gqa_top1_subspace_spike():
+    from manigate_kv.gating import ManiGateController
+    from manigate_kv.schemas import GatingConfig, KVBlock, ManifoldProfile
+
+    torch.manual_seed(314)
+    latent_dim, h_kv, head_dim = 4, 2, 16
+    d_kv = h_kv * head_dim
+    w_k = torch.randn(latent_dim, d_kv)
+    w_v = torch.randn(latent_dim, d_kv)
+
+    def _mk_block(idx: int, n_tok: int = 16):
+        z = torch.randn(n_tok, latent_dim)
+        k = (z @ w_k + 0.02 * torch.randn(n_tok, d_kv)).view(1, n_tok, h_kv, head_dim).permute(0, 2, 1, 3)
+        v = (z @ w_v + 0.02 * torch.randn(n_tok, d_kv)).view(1, n_tok, h_kv, head_dim).permute(0, 2, 1, 3)
+        blk = KVBlock(
+            block_id=f"b{idx}",
+            keys={0: k},
+            values={0: v},
+            is_roped=False,
+            position_ids=torch.arange(n_tok).unsqueeze(0),
+        )
+        return blk, {0: k}
+
+    cal_k, cal_v = [], []
+    for i in range(24):
+        b, _ = _mk_block(i)
+        cal_k.append(b.keys[0])
+        cal_v.append(b.values[0])
+    cal = ManifoldCalibrator(rank_ratio=0.25, max_rank=6)
+    st = cal.fit_layer(0, cal_k, cal_v)
+    prof = ManifoldProfile(target_layers=[0], retrieval_heads={0: [0]}, layer_stats={0: st})
+    ctrl = ManiGateController(prof, GatingConfig(use_head_max=True))
+
+    clean_blk, clean_pre = _mk_block(100)
+    rep_clean = ctrl.assess_block(clean_blk, clean_pre)
+
+    # Tamper ONLY head 0 (leave head 1 completely clean); top-1 aggregation must catch it cleanly
+    tamp_blk = clean_blk.clone()
+    noise = torch.randn_like(tamp_blk.keys[0][:, 0:1, :, :])
+    noise = noise * (tamp_blk.keys[0][:, 0:1, :, :].norm(dim=-1, keepdim=True) / noise.norm(dim=-1, keepdim=True))
+    tamp_blk.keys[0][:, 0:1, :, :] = noise
+    rep_tamp = ctrl.assess_block(tamp_blk, {0: tamp_blk.keys[0]})
+    assert rep_tamp.head_subspace_z > rep_clean.head_subspace_z + 5.0
+    assert rep_tamp.head_subspace_z > rep_tamp.subspace_z
+
+
 def test_lse_gated_attention_exact_concat_equivalence_and_suppression():
     torch.manual_seed(7)
     bsz, h_q, q_len, s_loc, s_ext, head_dim = 1, 4, 5, 6, 8, 16
