@@ -28,6 +28,7 @@ run_one() {
   "${PYTHON_BIN}" -B scripts/audit_run.py "${OUT_ROOT}/${ds}"
 }
 
-run_one "confiqa"    "ConFiQA-QA.json"              "0.02"  "3.0" "--run-rq4"
-run_one "faitheval"  "test.parquet"                 "0.025" "3.0"
-run_one "conflictqa" "conflictQA-popQA-gpt4.json"   "0.05"  "0.7"
+# Unified zero-per-dataset-tuning configuration (alpha=0.02, focus_gamma=2.5, kappa=1.0)
+run_one "confiqa"    "ConFiQA-QA.json"              "0.02" "2.5" "--run-rq4"
+run_one "faitheval"  "test.parquet"                 "0.02" "2.5"
+run_one "conflictqa" "conflictQA-popQA-gpt4.json"   "0.02" "2.5"

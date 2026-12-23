@@ -74,7 +74,7 @@ def build_controllers(
     nopr_val_focus: Sequence[float],
     target_fpr: float = 0.05,
     kappa: float = 1.0,
-    focus_gamma: float = 3.0,
+    focus_gamma: float = 2.5,
     head_max_weight: float = 1.,
     *, focus_count: int, noboost_focus: Sequence[float], conditional_focus: bool,
 ) -> Dict[str, ManiGateController]:
@@ -384,7 +384,7 @@ def run_evaluation(
     output_dir: str,
     target_fpr: float = 0.05,
     kappa: float = 1.0,
-    focus_gamma: float = 3.0,
+    focus_gamma: float = 2.5,
     head_max_weight: float = 1.0,
     concise_ablations: bool = False,
     run_rq4: bool = False,
@@ -983,7 +983,7 @@ if __name__ == "__main__":
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--target-fpr", type=float, default=0.05)
     ap.add_argument("--kappa", type=float, default=1.0)
-    ap.add_argument("--focus-gamma", type=float, default=3.0)
+    ap.add_argument("--focus-gamma", type=float, default=2.5)
     ap.add_argument("--head-max-weight", type=float, default=1.0)
     ap.add_argument("--concise-ablations", action="store_true")
     ap.add_argument("--run-rq4", action="store_true")

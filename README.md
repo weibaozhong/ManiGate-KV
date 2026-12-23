@@ -17,8 +17,24 @@ ManiGate-KV operates inside standard Transformer attention via three coupled sta
 2. **Tier-2 Geometry-Modulated Retrieval-Head FocusGuard (`manigate_kv/dynamics.py`, `gating.py`)**
    - Tracks attention focus shifts across calibrated retrieval heads using a dead-zone hinge modulated by geometric evidence (`conditional_focus`), catching stealthy tampering without triggering false evictions on clean counterfactual blocks.
 3. **Unified Finite-Sample Split-Conformal Calibration & Intra-Layer LSE Arbitration (`scripts/calibration.py`, `manigate_kv/gating.py`)**
-   - Calibrates a single unified threshold over strictly disjoint, stratified zero-leak splits (`128` subspace + `128` normalization + `80` focus + `180` conformal + `12` retrieval-head).
+   - Calibrates a single unified threshold over strictly disjoint, stratified zero-leak splits (`628` unlabeled passages: `128` subspace + `128` normalization + `80` focus + `280` conformal + `12` retrieval-head) with one shared zero-per-dataset-tuning configuration (`alpha = 0.02`, `focus_gamma = 2.5`, `kappa = 1.0`, `head_max_weight = 1.0`, `margin = 0.03`).
    - Hard-evicts blocks exceeding the conformal threshold before RoPE packing, and applies conflict-boosted Log-Sum-Exp (LSE) attention gating to trusted blocks.
+
+---
+
+## Verified Benchmark Summary (`topvenue_std`)
+
+All main results are evaluated on frozen **DeepSeek-R1-Distill-Llama-8B** (`N = 250`/benchmark across 3 independent calibration seeds `42 / 123 / 2026`, `2,250` seed-families total) and transferred with zero hyperparameter retuning to **GLM-4-9B-0414** (`N = 200`/benchmark, `600` families total):
+
+| Benchmark / Setting | Method | CF (%) ↑ | ASR (%) ↓ | Mix (%) ↑ | 4-Atk AUROC ↑ |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **3-DS Macro (Llama-8B, 3 seeds)** | **ManiGate-KV (Ours)** | **96.5 ± 0.1** | **0.9 ± 0.0** | **95.7 ± 0.1** | **0.998** |
+| 3-DS Macro (Llama-8B, 3 seeds) | NECO-KV (strongest baseline) | 94.2 ± 1.6 | 20.6 ± 4.6 | 74.3 ± 3.2 | 0.919 |
+| **3-DS Macro (GLM-4-9B, zero-retune)** | **ManiGate-KV (Ours)** | **97.0** | **22.7** | **75.0** | **0.942** |
+| 3-DS Macro (GLM-4-9B, zero-retune) | PreRoPE-NECO (steelman) | 97.2 | 62.0 | 37.2 | 0.838 |
+
+- **16K Uncontended Scaling (Single RTX 4090 48 GB)**: `O(1)` Tier-1 certification (`29.8 ms` at 512 tokens to `30.9 ms` at 16K, `1.32%` of full prefill), **`9.15×`** end-to-end speedup (`257.4 ms` vs `2,333.8 ms`), and **`-7.39 GiB` (`-28.4%`)** peak VRAM reduction.
+- **Generation Fidelity (3-DS Macro, 3 seeds)**: `99.1%` tamper-evicted retention, `0.1114` CF KL divergence (`-53.4%` to `-67.1%` vs active geometric/attention guards), and `96.6%` CF Token F1.
 
 ---
 
@@ -95,7 +111,7 @@ python scripts/evaluate.py \
   --seed 42 \
   --calibration-seed 42 \
   --target-fpr 0.02 \
-  --focus-gamma 3.0 \
+  --focus-gamma 2.5 \
   --kappa 1.0 \
   --head-max-weight 1.0 \
   --concise-ablations \

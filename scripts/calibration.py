@@ -9,7 +9,7 @@ import pandas as pd
 
 from scripts.data_utils import _extract_cqa_cf_span, _format_mcq_prompt, _window_around, format_factual_query
 
-SIZES = dict(fit=128, norm=128, focus=80, conformal=180, retrieval=12)
+SIZES = dict(fit=128, norm=128, focus=80, conformal=280, retrieval=12)
 SMALL = dict(fit=8, norm=8, focus=8, conformal=20, retrieval=4)
 SEEDS = (42, 123, 2026, 3407, 7611)
 FILES = dict(confiqa="ConFiQA-QA.json", conflictqa="conflictQA-popQA-gpt4.json",

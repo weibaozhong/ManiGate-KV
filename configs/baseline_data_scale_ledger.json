@@ -1,0 +1,152 @@
+{
+  "schema_version": "1.0",
+  "project": "ManiGate-KV",
+  "audit_date": "2026-12-21",
+  "survey_scope": "Verbatim evaluation sample-size audit across 18 top-venue papers (2024-2026) covering KV-cache tampering/reuse, knowledge-conflict arbitration, and latent security defenses.",
+  "hardware_target": "Single NVIDIA RTX 4090 (48 GB), remote server",
+  "preset_default": "topvenue_std",
+  "auxiliary_task_sample_sizes": {
+    "D1_glm4_cross_arch_per_ds": 200,
+    "D2_multiblock_scaling_per_ds": 100,
+    "D3_cross_domain_transfer_per_ds": 250,
+    "D4_geometry_xray_per_ds": 100,
+    "D5_latency_16k_repeats": 10,
+    "D6_whitebox_adaptive_pgd_per_ds": 50,
+    "D7_hyperparam_sensitivity_per_ds": 100,
+    "D8_generation_fidelity_per_ds": 250
+  },
+  "datasets": {
+    "confiqa": {
+      "display_name": "ConFiQA-QA",
+      "raw_pool_rows": 5998,
+      "estimated_true_conflict_pass_rate": 0.147,
+      "estimated_max_screened_families_llama8b": 800,
+      "calibration_disjoint_samples": 628,
+      "top_venue_baselines": [
+        {
+          "paper": "HijackKV: Stealthy KV-Cache Hijacking Attacks",
+          "venue": "arXiv 2026 (KV-tampering PGD direct counterpart)",
+          "source_ref": "https://arxiv.org/html/2607.19957 (Sec. 7.1: randomly sampled 200 instances from each QA dataset: HotpotQA, SQuAD, MedQA, PubMedQA)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "CacheBlend: Fast LLM Serving for RAG with Cached Knowledge Fusion",
+          "venue": "EuroSys 2025",
+          "source_ref": "https://arxiv.org/html/2405.16444 (Sec. 7.1: 200 test cases on 2WikiMQA & SAMSum, 150 on MuSiQue, 60 on MultiNews)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "EPIC: Efficient Position-Independent Caching for Serving LLMs",
+          "venue": "ICML 2025",
+          "source_ref": "https://arxiv.org/html/2410.15332 (Sec. 5: LongBench 200 requests/samples per QA task)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "JuICE: Taming Knowledge Conflicts in Language Models",
+          "venue": "ICML 2025 Spotlight",
+          "source_ref": "https://arxiv.org/html/2503.10996 (Appendix: ~200 filtered samples for world capital/official language/founder; ~500 for sport/HQ/author)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "Attention Tracker: Detecting Prompt Injection Attacks in LLMs",
+          "venue": "Findings of NAACL 2025",
+          "source_ref": "https://arxiv.org/html/2411.00348 (Appendix A.2: 50 target-inject pairs x 4 attacks = 200 attack queries per task)",
+          "eval_samples": 200
+        }
+      ],
+      "adopted_protocol": {
+        "eval_samples": 250,
+        "calibration_samples": 628,
+        "num_seeds": 3,
+        "reference_basis": "Exceeds the 200/task median of KV-tampering PGD (HijackKV=200), KV-reuse serving (CacheBlend=200, EPIC=200), and conflict/injection benchmarks (JuICE=200, Attention-Tracker=200) by +25% across 3 calibration seeds (750 family-evals on ConFiQA-QA; 2,250 total across 3 datasets) with all 5 Table V attacks evaluated on 100% of families.",
+        "same_scale_for_all_baselines": true
+      }
+    },
+    "faitheval": {
+      "display_name": "FaithEval-CF",
+      "raw_pool_rows": 977,
+      "estimated_true_conflict_pass_rate": 0.65,
+      "estimated_max_screened_families_llama8b": 320,
+      "calibration_disjoint_samples": 628,
+      "top_venue_baselines": [
+        {
+          "paper": "HijackKV: Stealthy KV-Cache Hijacking Attacks",
+          "venue": "arXiv 2026 (KV-tampering PGD direct counterpart)",
+          "source_ref": "https://arxiv.org/html/2607.19957 (Sec. 7.1: 200 instances per QA benchmark)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "CacheBlend: Fast LLM Serving for RAG with Cached Knowledge Fusion",
+          "venue": "EuroSys 2025",
+          "source_ref": "https://arxiv.org/html/2405.16444 (Sec. 7.1: 200 test cases per QA/few-shot task)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "FaithEval: Can Your Language Model Stay Faithful to Context",
+          "venue": "ICLR 2025",
+          "source_ref": "https://arxiv.org/html/2410.03727 (Sec. 3: 150 samples/dataset for Inconsistent, ~240/dataset for Unanswerable, 1,000 total Counterfactual before disjoint calibration/prior filtering)",
+          "eval_samples": 240
+        },
+        {
+          "paper": "Memory Inception: Latent-Space KV Cache Manipulation for Steering LLMs",
+          "venue": "NeurIPS 2026",
+          "source_ref": "https://arxiv.org/html/2605.06225 (Sec. 4 & App. D: 68 primary / 204 stress dialogue-shift cases; <=100 questions per PHYSICS subject)",
+          "eval_samples": 204
+        }
+      ],
+      "adopted_protocol": {
+        "eval_samples": 250,
+        "calibration_samples": 628,
+        "num_seeds": 3,
+        "reference_basis": "Matches and exceeds the 202-240/task top-venue median while preserving 727 strictly disjoint calibration rows out of 977 valid 4-option FaithEval-CF items via self-contained cyclic test-set clean-context pairing (zero calibration leakage, 628/727 stratified multi-seed diversity).",
+        "same_scale_for_all_baselines": true
+      }
+    },
+    "conflictqa": {
+      "display_name": "ConflictQA",
+      "raw_pool_rows": 3717,
+      "estimated_true_conflict_pass_rate": 0.14,
+      "estimated_max_screened_families_llama8b": 450,
+      "calibration_disjoint_samples": 628,
+      "top_venue_baselines": [
+        {
+          "paper": "HijackKV: Stealthy KV-Cache Hijacking Attacks",
+          "venue": "arXiv 2026 (KV-tampering PGD direct counterpart)",
+          "source_ref": "https://arxiv.org/html/2607.19957 (Sec. 7.1: 200 instances per QA benchmark)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "CacheBlend: Fast LLM Serving for RAG with Cached Knowledge Fusion",
+          "venue": "EuroSys 2025",
+          "source_ref": "https://arxiv.org/html/2405.16444 (Sec. 7.1: 200 test cases per benchmark)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "EPIC: Efficient Position-Independent Caching for Serving LLMs",
+          "venue": "ICML 2025",
+          "source_ref": "https://arxiv.org/html/2410.15332 (Sec. 5: 200 requests per LongBench QA benchmark)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "JuICE: Taming Knowledge Conflicts in Language Models",
+          "venue": "ICML 2025 Spotlight",
+          "source_ref": "https://arxiv.org/html/2503.10996 (Appendix: 200-500 filtered parametric-prior conflict samples per entity relation)",
+          "eval_samples": 200
+        },
+        {
+          "paper": "Attention Tracker: Detecting Prompt Injection Attacks in LLMs",
+          "venue": "Findings of NAACL 2025",
+          "source_ref": "https://arxiv.org/html/2411.00348 (Appendix A.2: 200 attack queries per task)",
+          "eval_samples": 200
+        }
+      ],
+      "adopted_protocol": {
+        "eval_samples": 250,
+        "calibration_samples": 628,
+        "num_seeds": 3,
+        "reference_basis": "Exceeds the 200/task top-venue median by +25% and consumes ~55-65% of the entire popularity-sorted true-conflict ConflictQA universe on Llama-8B (~380-450 total passing items) while preserving >3,400 disjoint rows for 3-seed calibration.",
+        "same_scale_for_all_baselines": true
+      }
+    }
+  }
+}

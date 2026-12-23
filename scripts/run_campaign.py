@@ -67,7 +67,7 @@ def main():
                "--model-path", args.model, "--dataset", dataset, "--data-file", str(file),
                "--existing-full-records", str(previous), "--output-dir", str(target),
                "--mode", args.mode, "--seed", "42", "--calibration-seed", str(seed),
-               "--target-fpr", "0.05", "--kappa", "1", "--focus-gamma", "3",
+               "--target-fpr", "0.02", "--kappa", "1", "--focus-gamma", "2.5",
                "--head-max-weight", "1", "--concise-ablations"]
         print("Running", key, target, flush=True)
         with (out/(key+".log")).open("x") as log:
